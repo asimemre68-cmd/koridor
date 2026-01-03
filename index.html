@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Koridor Online</title>
+    
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon.png">
+    <link rel="icon" type="image/png" href="icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#0f172a">
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Exo+2:wght@400;700;900&display=swap');
+
+        :root {
+            --bg-color: #0f172a;
+            --board-bg: #1e293b;
+            --cell-bg: #334155;
+            --accent-red: #ff2d55;
+            --accent-blue: #007aff;
+            --wall-color: #fbbf24;
+            --text-color: #e2e8f0;
+            
+            /* DÜZELTİLMİŞ BOYUTLAR (Matematiksel olarak tam oturur) */
+            /* 9 hücre (34px) + 8 boşluk (8px) + 2 kenar (10px) = 390px */
+            --base-size: 390px; 
+            --cell-size: 34px; 
+            --gap-size: 8px;
+            --pad-size: 10px;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            font-family: 'Exo 2', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            height: 100dvh;
+            width: 100vw;
+            overflow: hidden;
+            user-select: none;
+            touch-action: manipulation;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        /* --- MENÜ --- */
+        #menu-screen {
+            position: absolute; inset: 0;
+            background: var(--bg-color);
+            z-index: 200;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+        }
+
+        .menu-box {
+            background: #1e293b; padding: 25px; border-radius: 20px;
+            width: 85%; max-width: 350px;
+            display: flex; flex-direction: column; gap: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border: 1px solid #334155;
+        }
+
+        .inp-code {
+            background: #0f172a; border: 2px solid #334155; color: white;
+            font-size: 1.5rem; text-align: center; padding: 15px;
+            border-radius: 12px; font-weight: bold; letter-spacing: 5px;
+            outline: none; margin: 0;
+        }
+        .inp-code:focus { border-color: #007aff; }
+
+        .btn-menu {
+            padding: 15px; font-size: 1.2rem; font-weight: bold; border-radius: 12px;
+            border: none; color: white; cursor: pointer; position: relative;
+        }
+        .btn-menu:active { transform: scale(0.96); opacity: 0.9; }
+        .btn-create { background: #007aff; box-shadow: 0 5px 15px rgba(0, 122, 255, 0.4); }
+        .btn-join { background: #10b981; box-shadow: 0 5px 15px rgba(16, 185, 129, 0.4); }
+
+        #waiting-area { text-align: center; width: 100%; display: none; }
+        .room-code-display { 
+            font-size: 4.5rem; font-weight: 900; color: #fbbf24; 
+            letter-spacing: 5px; margin: 15px 0; font-family: monospace;
+        }
+
+        /* --- OYUN ALANI --- */
+        #game-interface {
+            display: none; width: 100%; height: 100%;
+            flex-direction: column; justify-content: space-between; align-items: center;
+        }
+
+        #top-controls-wrapper {
+            width: 100%; background: rgba(30, 41, 59, 0.95); padding: 15px 0;
+            padding-top: max(15px, env(safe-area-inset-top)); 
+            box-shadow: 0 5px 20px rgba(0,0,0,0.3); z-index: 50;
+            display: flex; flex-direction: column; align-items: center; gap: 10px; flex-shrink: 0;
+        }
+        #status-pill { background: #0f172a; padding: 4px 12px; border-radius: 12px; font-size: 0.8rem; font-weight: bold; border: 1px solid rgba(255,255,255,0.1); color: #94a3b8; }
+        #buttons-row { display: flex; justify-content: center; gap: 20px; width: 100%; }
+
+        .btn-round {
+            width: 60px; height: 60px; border-radius: 50%; border: none; background: #334155; color: white;
+            font-size: 1.4rem; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3); position: relative; cursor: pointer;
+        }
+        .btn-round.active { background: #007aff; border: 2px solid white; transform: scale(1.1); box-shadow: 0 0 15px #007aff; }
+        .btn-move { background: #10b981; color: #064e3b; }
+        .btn-wall { background: #f59e0b; color: #78350f; }
+        .badge { position: absolute; bottom: -5px; right: -5px; background: #ef4444; color: white; width: 20px; height: 20px; border-radius: 50%; font-size: 0.7rem; display: flex; align-items: center; justify-content: center; border: 2px solid var(--bg-color); }
+
+        #board-wrapper { flex-grow: 1; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+        
+        #game-board {
+            width: var(--base-size); height: var(--base-size); background-color: var(--board-bg);
+            border-radius: 12px; box-shadow: 0 0 50px rgba(0,0,0,0.5); position: relative;
+            display: grid; 
+            /* SABİT GRID YAPISI */
+            grid-template-columns: repeat(9, var(--cell-size)); 
+            grid-template-rows: repeat(9, var(--cell-size));
+            gap: var(--gap-size); 
+            padding: var(--pad-size);
+            
+            transform-origin: center center; transition: transform 0.2s ease;
+            touch-action: none;
+        }
+
+        .cell { width: var(--cell-size); height: var(--cell-size); background-color: var(--cell-bg); border-radius: 4px; }
+        
+        .pawn {
+            width: 26px; height: 26px; border-radius: 50%; position: absolute; z-index: 20; pointer-events: none;
+            /* MERKEZLEME BÜYÜSÜ */
+            transform: translate(-50%, -50%); 
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1); box-shadow: 0 0 10px currentColor;
+        }
+        .p-red { background: var(--accent-red); border: 2px solid white;}
+        .p-blue { background: var(--accent-blue); border: 2px solid white;}
+        .wall { position: absolute; background-color: var(--wall-color); border-radius: 4px; z-index: 15; pointer-events: none; box-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+        .ghost-wall { position: absolute; background-color: rgba(251, 191, 36, 0.5); border: 1px dashed white; z-index: 30; pointer-events: none; display: none; }
+        .ghost-wall.invalid { background-color: rgba(255, 45, 85, 0.6); border-color: red; }
+
+        #footer-info { padding: 10px; font-size: 0.9rem; color: #64748b; flex-shrink: 0; margin-bottom: env(safe-area-inset-bottom); }
+
+        .modal { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.95); z-index: 999; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .hidden { display: none !important; }
+        .btn-reset { background: #007aff; color: white; padding: 15px 40px; border-radius: 40px; border: none; font-weight: bold; font-size: 1.2rem; cursor: pointer; }
+
+    </style>
+</head>
+<body>
+
+    <div id="menu-screen">
+        <div style="font-size: 3rem; font-weight: 900; color: white; margin-bottom: 30px; text-shadow:0 0 20px #007aff; text-align: center;">NEON KORİDOR</div>
+        
+        <div class="menu-box">
+            <div id="start-options">
+                <button id="btn-create" class="btn-menu btn-create" style="width:100%" onclick="window.createRoom()">ODA KUR</button>
+                <div style="text-align:center; color:#64748b; margin:20px 0;">- VEYA -</div>
+                <input type="text" id="room-code-input" class="inp-code" placeholder="KOD GİR" pattern="[0-9]*" inputmode="numeric" style="width:100%;">
+                <button id="btn-join" class="btn-menu btn-join" style="width:100%; margin-top:10px;" onclick="window.joinRoom()">KATIL</button>
+            </div>
+
+            <div id="waiting-area">
+                <div style="color:#94a3b8; font-size:1.2rem;">ODA KODU:</div>
+                <div id="display-code" class="room-code-display">----</div>
+                <div style="color:#64748b; margin-top:10px;">Arkadaşını Bekle...</div>
+                <div style="color:#007aff; margin-top:10px; font-weight:bold; animation: pulse 1s infinite;">Bağlanılıyor...</div>
+                <button id="btn-cancel" class="btn-menu" style="background:#ef4444; margin-top:30px; width:100%;" onclick="location.reload()">İPTAL</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="game-over-screen" class="modal hidden">
+        <h1 id="winner-txt" style="font-size:3rem; color:gold; margin-bottom:20px;">KAZANAN</h1>
+        <button id="btn-replay" class="btn-reset" onclick="window.hardReset()">TEKRAR OYNA</button>
+        <button id="btn-home" class="btn-menu" style="background:#334155; margin-top:10px;" onclick="location.reload()">MENÜYE DÖN</button>
+    </div>
+
+    <div id="game-interface">
+        <div id="top-controls-wrapper">
+            <div id="status-pill">Bağlanıyor...</div>
+            <div id="buttons-row">
+                <button id="btn-move" class="btn-round btn-move active" onclick="window.setMode('move')">👣</button>
+                <button id="btn-h" class="btn-round btn-wall" onclick="window.setMode('h')">
+                    <div style="width:24px; height:4px; background:white; border-radius:2px;"></div>
+                    <div id="cnt-h" class="badge">10</div>
+                </button>
+                <button id="btn-v" class="btn-round btn-wall" onclick="window.setMode('v')">
+                    <div style="width:4px; height:24px; background:white; border-radius:2px;"></div>
+                    <div id="cnt-v" class="badge">10</div>
+                </button>
+            </div>
+        </div>
+
+        <div id="board-wrapper">
+            <div id="game-board">
+                <div id="ghost" class="ghost-wall"></div>
+            </div>
+        </div>
+
+        <div id="footer-info">
+            <span id="role-txt">--</span>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getDatabase, ref, set, onValue, update, get, onDisconnect, remove } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCdlfLZKYQAhpcnwbpIy2Fh1RyUzZ7VwP0",
+            authDomain: "asim-1f699.firebaseapp.com",
+            databaseURL: "https://asim-1f699-default-rtdb.firebaseio.com",
+            projectId: "asim-1f699",
+            storageBucket: "asim-1f699.firebasestorage.app",
+            messagingSenderId: "876225976084",
+            appId: "1:876225976084:web:aac15bd666d258985b9401",
+            measurementId: "G-SWET1XB6CK"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+        
+        let roomId = null;
+        let myRole = null;
+        let GAME_REF = null;
+        let PRESENCE_REF = null;
+
+        // MATEMATİKSEL DÜZELTME: 390px Tam Oturur
+        const CONST = { CELL: 34, GAP: 8, PAD: 10 };
+        const BOARD_SIZE = 390; 
+        
+        let currentMode = 'move';
+        let currentScale = 1;
+        let isRotated = false;
+        
+        let gameState = { turn: 'blue', p1: {x:4, y:0}, p2: {x:4, y:8}, walls: [], p1_walls: 10, p2_walls: 10, status: 'waiting' };
+
+        const boardEl = document.getElementById('game-board');
+        const ghostEl = document.getElementById('ghost');
+
+        // --- GLOBAL EVENT LISTENERS ---
+        window.createRoom = async () => {
+            try {
+                roomId = Math.floor(1000 + Math.random() * 9000).toString();
+                setupRefs(roomId);
+                const snap = await get(ref(db, PRESENCE_REF));
+                if (snap.exists()) { window.createRoom(); return; }
+
+                document.getElementById('start-options').style.display = 'none';
+                document.getElementById('waiting-area').style.display = 'block';
+                document.getElementById('display-code').innerText = roomId;
+
+                myRole = 'blue';
+                initGameData();
+                setPresence('blue');
+                listenGame();
+            } catch(e) { alert("Hata: " + e.message); }
+        };
+
+        window.joinRoom = async () => {
+            const inputVal = document.getElementById('room-code-input').value;
+            if (inputVal.length !== 4) { alert("Lütfen 4 haneli kodu gir."); return; }
+            roomId = inputVal;
+            setupRefs(roomId);
+            try {
+                const snap = await get(ref(db, GAME_REF));
+                if (!snap.exists()) { alert("Böyle bir oda yok!"); return; }
+                const presSnap = await get(ref(db, PRESENCE_REF));
+                const pres = presSnap.val() || {};
+                if (pres.blue && pres.red) { alert("Oda dolu!"); return; }
+
+                myRole = 'red';
+                setPresence('red');
+                isRotated = true; 
+                
+                update(ref(db, GAME_REF), { status: 'playing' });
+                startGameUI();
+                listenGame();
+            } catch(e) { alert("Bağlantı Hatası"); }
+        };
+
+        window.hardReset = () => {
+            set(ref(db, GAME_REF), {
+                status: 'playing', turn: 'blue',
+                p1: {x:4, y:0}, p2: {x:4, y:8},
+                walls: [], p1_walls: 10, p2_walls: 10,
+                winner: null
+            });
+        };
+
+        window.setMode = (mode) => {
+            if(gameState.winner) return;
+            currentMode = mode;
+            ghostEl.style.display = 'none';
+            updateUI();
+        };
+
+        // --- CORE FUNCTIONS ---
+        function setupRefs(id) {
+            GAME_REF = `rooms/${id}`;
+            PRESENCE_REF = `rooms/${id}/presence`;
+        }
+
+        function setPresence(role) {
+            const myRef = ref(db, `${PRESENCE_REF}/${role}`);
+            set(myRef, "online");
+            onDisconnect(myRef).remove();
+        }
+
+        function initGameData() {
+            set(ref(db, GAME_REF), {
+                status: 'waiting', turn: 'blue',
+                p1: {x:4, y:0}, p2: {x:4, y:8},
+                walls: [], p1_walls: 10, p2_walls: 10,
+                winner: null
+            });
+        }
+
+        function startGameUI() {
+            document.getElementById('menu-screen').style.display = 'none';
+            document.getElementById('game-interface').style.display = 'flex';
+            
+            const roleName = myRole === 'blue' ? "MAVİ" : "KIRMIZI";
+            const roleColor = myRole === 'blue' ? "#007aff" : "#ff2d55";
+            document.getElementById('role-txt').innerHTML = `Sen: <span style="color:${roleColor}">${roleName}</span> (Oda: ${roomId})`;
+
+            document.getElementById('room-code-input').blur();
+            
+            setTimeout(() => {
+                fitBoardToScreen();
+            }, 100);
+        }
+
+        function listenGame() {
+            onValue(ref(db, GAME_REF), (snap) => {
+                const val = snap.val();
+                if (!val) return;
+                gameState = val;
+
+                if (gameState.status === 'playing' && document.getElementById('menu-screen').style.display !== 'none') {
+                    startGameUI();
+                }
+
+                render();
+                updateUI();
+
+                if (gameState.winner) {
+                    document.getElementById('game-over-screen').classList.remove('hidden');
+                    const wName = gameState.winner === 'blue' ? "MAVİ" : "KIRMIZI";
+                    const wColor = gameState.winner === 'blue' ? "#007aff" : "#ff2d55";
+                    document.getElementById('winner-txt').innerHTML = `<span style="color:${wColor}">${wName} KAZANDI</span>`;
+                } else {
+                    document.getElementById('game-over-screen').classList.add('hidden');
+                }
+            });
+        }
+
+        // --- SCALE & RENDER ---
+        function fitBoardToScreen() {
+            const wrapper = document.getElementById('board-wrapper');
+            const w = wrapper.clientWidth;
+            const h = wrapper.clientHeight;
+            // Kenar boşlukları
+            const availableW = w - 20; 
+            const availableH = h - 20;
+            const minDim = Math.min(availableW, availableH);
+
+            currentScale = minDim / BOARD_SIZE;
+            if(currentScale > 1) currentScale = 1;
+
+            let transformStr = `scale(${currentScale})`;
+            if(isRotated) transformStr += ` rotate(180deg)`;
+            
+            boardEl.style.transform = transformStr;
+        }
+        window.addEventListener('resize', fitBoardToScreen);
+
+        function render() {
+            Array.from(boardEl.children).forEach(c => { if(c.id !== 'ghost') boardEl.removeChild(c); });
+            for(let y=0; y<9; y++) {
+                for(let x=0; x<9; x++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    // Touch ve Click
+                    cell.onclick = () => { if(currentMode === 'move') tryMove(x, y); };
+                    boardEl.appendChild(cell);
+                }
+            }
+            renderPawn(gameState.p1, 'p1');
+            renderPawn(gameState.p2, 'p2');
+            if(gameState.walls) gameState.walls.forEach(renderWall);
+        }
+
+        function getPos(x, y) {
+            const { CELL, GAP, PAD } = CONST;
+            return { left: PAD + (x * (CELL + GAP)), top: PAD + (y * (CELL + GAP)) };
+        }
+
+        function renderPawn(pos, type) {
+            const p = document.createElement('div');
+            p.className = `pawn ${type==='p1'?'p-red':'p-blue'}`;
+            const { CELL, GAP, PAD } = CONST;
+            // Hücre Merkez Koordinatı
+            const centerX = PAD + (pos.x * (CELL + GAP)) + (CELL / 2);
+            const centerY = PAD + (pos.y * (CELL + GAP)) + (CELL / 2);
+            
+            p.style.left = centerX + 'px';
+            p.style.top = centerY + 'px';
+            boardEl.appendChild(p);
+        }
+
+        function renderWall(w) {
+            const wd = document.createElement('div');
+            wd.className = 'wall';
+            positionElement(wd, w.x, w.y, w.type);
+            boardEl.appendChild(wd);
+        }
+
+        function positionElement(el, x, y, type) {
+            const { CELL, GAP } = CONST;
+            const { left, top } = getPos(x, y);
+            if(type === 'h') {
+                el.style.width = ((CELL * 2) + GAP) + 'px'; el.style.height = GAP + 'px';
+                el.style.left = left + 'px'; el.style.top = (top + CELL) + 'px';
+            } else {
+                el.style.width = GAP + 'px'; el.style.height = ((CELL * 2) + GAP) + 'px';
+                el.style.left = (left + CELL) + 'px'; el.style.top = top + 'px';
+            }
+        }
+
+        // --- DRAG LOGIC ---
+        boardEl.addEventListener('touchmove', handleDrag, {passive: false});
+        boardEl.addEventListener('mousemove', handleDrag);
+        boardEl.addEventListener('touchend', handleDrop);
+        boardEl.addEventListener('mouseup', handleDrop);
+
+        let lastGhostPos = null;
+
+        function handleDrag(e) {
+            if(currentMode === 'move' || !myRole || gameState.winner || gameState.turn !== myRole) return;
+            e.preventDefault();
+            let clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            let clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            const rect = boardEl.getBoundingClientRect();
+            
+            let visualX = clientX - rect.left;
+            let visualY = clientY - rect.top;
+
+            let originalX = visualX / currentScale;
+            let originalY = visualY / currentScale;
+
+            if(isRotated) {
+                originalX = BOARD_SIZE - originalX;
+                originalY = BOARD_SIZE - originalY;
+            }
+
+            const step = CONST.CELL + CONST.GAP;
+            const gx = Math.floor((originalX - CONST.PAD + (CONST.GAP/2)) / step);
+            const gy = Math.floor((originalY - CONST.PAD + (CONST.GAP/2)) / step);
+
+            if(gx < 0 || gx > 8 || gy < 0 || gy > 8) { ghostEl.style.display='none'; lastGhostPos=null; return; }
+            if(currentMode==='h' && gx>=8) return; if(currentMode==='v' && gy>=8) return;
+
+            ghostEl.style.display = 'block';
+            ghostEl.className = 'ghost-wall';
+            positionElement(ghostEl, gx, gy, currentMode);
+            
+            const collision = checkCollision(gx, gy, currentMode);
+            const simulatedWalls = [...(gameState.walls || []), {x: gx, y: gy, type: currentMode}];
+            const blocksPath = !pathExists(simulatedWalls);
+
+            if(collision || blocksPath) { ghostEl.classList.add('invalid'); lastGhostPos = null; } 
+            else { ghostEl.classList.remove('invalid'); lastGhostPos = {x: gx, y: gy}; }
+        }
+
+        function handleDrop() {
+            if(currentMode === 'move' || !myRole) return;
+            if(lastGhostPos) placeWall(lastGhostPos.x, lastGhostPos.y);
+            ghostEl.style.display = 'none'; lastGhostPos = null;
+        }
+
+        function updateUI() {
+            ['move','h','v'].forEach(m => {
+                const btn = document.getElementById(`btn-${m}`);
+                if(currentMode === m) btn.classList.add('active'); else btn.classList.remove('active');
+            });
+            const myWalls = (myRole === 'blue') ? gameState.p2_walls : gameState.p1_walls;
+            document.getElementById('cnt-h').innerText = myWalls;
+            document.getElementById('cnt-v').innerText = myWalls;
+            const disableWalls = (myWalls <= 0);
+            document.getElementById('btn-h').disabled = disableWalls;
+            document.getElementById('btn-v').disabled = disableWalls;
+            if(disableWalls && currentMode !== 'move') setMode('move');
+            const isMyTurn = gameState.turn === myRole;
+            const pill = document.getElementById('status-pill');
+            pill.innerText = isMyTurn ? "SIRA SENDE" : "Rakip Bekliyor";
+            pill.style.color = isMyTurn ? "#4ade80" : "#f87171";
+            pill.style.borderColor = isMyTurn ? "#4ade80" : "rgba(255,255,255,0.1)";
+        }
+
+        function checkCollision(x, y, type) {
+            if(!gameState.walls) return false;
+            return gameState.walls.some(w => {
+                if(w.x===x && w.y===y && w.type===type) return true; 
+                if(w.x===x && w.y===y && w.type!==type) return true; 
+                if(type==='h' && w.type==='h' && w.y===y && Math.abs(w.x-x)===1) return true;
+                if(type==='v' && w.type==='v' && w.x===x && Math.abs(w.y-y)===1) return true;
+                return false;
+            });
+        }
+        function pathExists(walls) { return bfs(gameState.p1, 8, walls) && bfs(gameState.p2, 0, walls); }
+        function bfs(start, targetY, walls) {
+            let q = [start], visited = new Set([`${start.x},${start.y}`]);
+            while(q.length) {
+                let curr = q.shift();
+                if(curr.y === targetY) return true;
+                [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}].forEach(d => {
+                    let nx=curr.x+d.dx, ny=curr.y+d.dy;
+                    if(nx>=0 && nx<=8 && ny>=0 && ny<=8) {
+                        if(!visited.has(`${nx},${ny}`) && !checkWallBlock(curr.x, curr.y, nx, ny, walls)) {
+                            visited.add(`${nx},${ny}`);
+                            q.push({x:nx, y:ny});
+                        }
+                    }
+                });
+            }
+            return false;
+        }
+        function checkWallBlock(cx, cy, tx, ty, walls) {
+            if(!walls) return false;
+            if(ty > cy) return walls.some(w => w.type==='h' && w.y===cy && (w.x===cx || w.x===cx-1));
+            if(ty < cy) return walls.some(w => w.type==='h' && w.y===ty && (w.x===cx || w.x===cx-1));
+            if(tx > cx) return walls.some(w => w.type==='v' && w.x===cx && (w.y===cy || w.y===cy-1));
+            if(tx < cx) return walls.some(w => w.type==='v' && w.x===tx && (w.y===cy || w.y===cy-1));
+            return false;
+        }
+        function tryMove(tx, ty) {
+            if(gameState.winner || gameState.turn !== myRole) return;
+            const current = myRole === 'blue' ? gameState.p2 : gameState.p1;
+            const dist = Math.abs(tx - current.x) + Math.abs(ty - current.y);
+            if(dist !== 1) return;
+            if(checkWallBlock(current.x, current.y, tx, ty, gameState.walls)) return;
+            const updates = {};
+            updates[`${GAME_REF}/${myRole==='blue'?'p2':'p1'}`] = {x: tx, y: ty};
+            if(myRole==='blue' && ty===0) updates[`${GAME_REF}/winner`] = 'blue';
+            if(myRole==='red' && ty===8) updates[`${GAME_REF}/winner`] = 'red';
+            updates[`${GAME_REF}/turn`] = myRole === 'blue' ? 'red' : 'blue';
+            update(ref(db), updates);
+        }
+        function placeWall(x, y) {
+            const myWalls = (myRole === 'blue') ? gameState.p2_walls : gameState.p1_walls;
+            if(myWalls <= 0) return;
+            const newWalls = [...(gameState.walls || []), {x, y, type: currentMode}];
+            const updates = {};
+            updates[`${GAME_REF}/walls`] = newWalls;
+            updates[`${GAME_REF}/turn`] = myRole === 'blue' ? 'red' : 'blue';
+            if(myRole === 'blue') updates[`${GAME_REF}/p2_walls`] = myWalls - 1;
+            else updates[`${GAME_REF}/p1_walls`] = myWalls - 1;
+            update(ref(db), updates);
+        }
+    </script>
+</body>
+</html>
